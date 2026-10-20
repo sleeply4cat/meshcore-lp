@@ -8,7 +8,7 @@ User-facing behaviour is in the [README](../README.md).
 
 * Lowest possible average current for an always-on MeshCore repeater on nRF52840 + SX1262, without
   losing packets compared to a continuously receiving stock repeater.
-* Protocol behaviour identical to MeshCore 1.17.1; only scheduling, radio access and diagnostics differ.
+* Protocol behaviour identical to MeshCore 1.18.0; only scheduling, radio access and diagnostics differ.
 * One hardware family (Faketec-style ProMicro + HT-RA62-class module); anything not needed for a
   repeater (BLE at run time, sensors, display, bridges) is left out.
 
@@ -38,7 +38,7 @@ third_party/              nrfx, tinyusb (submodules), cmsis, crypto, ed25519
   `make PYTHON=... NRFUTIL=...` or `config.mk` select the host tools.
 * `make repeater` -> `build/repeater.{hex,zip}`; `make release` -> clean tree in `build/release`
   (zip, uf2, optional SoftDevice zip, checksums); `make lab`; `make test`; `make flash-<target> PORT=...`.
-* Releases: push a tag `v<meshcore version>-lp<n>` (e.g. `v1.17.1-lp2`); CI builds with that version string
+* Releases: push a tag `v<meshcore version>-lp<n>` (e.g. `v1.18.0-lp2`); CI builds with that version string
   (`FW_VERSION`) and publishes a GitHub Release with the packages and checksums. Branch builds keep the
   packages as a workflow artifact, versioned `<FW_VERSION>-<commit>`.
 * Radio defaults for a freshly erased node come from `config.mk` (`LORA_FREQ/BW/SF/CR/TX_POWER`,

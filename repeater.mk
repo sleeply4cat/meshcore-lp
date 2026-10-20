@@ -10,7 +10,7 @@ LORA_CR         ?= 5
 LORA_TX_POWER   ?= 22
 PATH_HASH_MODE  ?=
 # firmware version string: MeshCore base version + LP revision (CI sets it from the release tag)
-FW_VERSION      ?= v1.17.1-lp1
+FW_VERSION      ?= v1.18.0-lp1
 NET_DEFS := -DLORA_FREQ=$(LORA_FREQ) -DLORA_BW=$(LORA_BW) -DLORA_SF=$(LORA_SF) -DLORA_CR=$(LORA_CR) \
   -DLORA_TX_POWER=$(LORA_TX_POWER) $(if $(PATH_HASH_MODE),-DLP_DEFAULT_PATH_HASH_MODE=$(PATH_HASH_MODE))
 

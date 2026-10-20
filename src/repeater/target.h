@@ -5,6 +5,7 @@
 #include <Mesh.h>
 #include <helpers/ArduinoHelpers.h>
 #include <helpers/SensorManager.h>
+#include <helpers/KeyValueStore.h>
 #include "LoRaRadio.h"
 #include "hal/adc.h"
 #include "hal/board.h"
@@ -27,6 +28,9 @@ public:
   bool getBootloaderVersion(char* version, size_t max_len) override;
   bool startOTAUpdate(const char* id, char reply[]) override;
   bool isExternalPowered() override { return usb_vbus(); }
+  bool hasUsbPowerDetect() const override { return true; }
+  bool isUsbPowered() override { return usb_vbus(); }
+  void attachDynamicPrefs(KeyValueStore* prefs) { }   // no board-specific settings
   uint32_t getResetReason() const override { return sys_reset_reason(); }
   const char* getResetReasonString(uint32_t reason) override { return sys_reset_reason_str(); }
 };

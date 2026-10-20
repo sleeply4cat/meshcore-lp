@@ -2,7 +2,7 @@
 
 | Component | Location | License |
 |---|---|---|
-| MeshCore 1.17.1 (core, helpers, simple_repeater) | `src/meshcore/`, `src/repeater/` (modified, see docs/MESHCORE_PATCHES.md) | MIT, (c) Scott Powell / rippleradios.com |
+| MeshCore 1.18.0 (core, helpers, simple_repeater) | `src/meshcore/`, `src/repeater/` (modified, see docs/MESHCORE_PATCHES.md) | MIT, (c) Scott Powell / rippleradios.com |
 | nrfx v2.11.0 (MDK, HAL headers) | `third_party/nrfx` (git submodule) | BSD-3-Clause, (c) Nordic Semiconductor |
 | TinyUSB 0.18.0 (CDC device) | `third_party/tinyusb` (git submodule) | MIT, (c) Ha Thach |
 | CMSIS-Core (Cortex-M4) headers | `third_party/cmsis` | Apache-2.0, (c) Arm Limited |

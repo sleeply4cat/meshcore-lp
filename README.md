@@ -1,7 +1,7 @@
 # MeshCore LP repeater
 
 A low-power MeshCore **repeater** firmware for the nRF52840 ProMicro + SX1262 "Faketec" class of
-boards. It speaks the normal MeshCore protocol (based on MeshCore 1.17.1) and is managed with the
+boards. It speaks the normal MeshCore protocol (based on MeshCore 1.18.0) and is managed with the
 usual tools and CLI, but it is written bare-metal (no Arduino core, no RadioLib, no SoftDevice at
 run time) so that it can keep the radio receiver mostly asleep without losing packets.
 
@@ -133,6 +133,21 @@ with **no timeout**: the node is off the mesh until it is updated or reset / pow
 The default multiplier is stock's (1.815). Divider resistors and ADC gain vary between boards: a
 one-point calibration typically moves readings by a few percent, which matters for state of charge.
 
+### Clock from a trusted repeater
+
+| Command | Meaning |
+|---|---|
+| `set lp.timesrc <public key>` | follow the clock of this repeater (full 64-hex key, e.g. from its `get public.key`) |
+| `set lp.timesrc off` | stop (default) |
+| `get lp.timesrc` | the key, corrections applied / refused, the last correction and how long ago |
+
+Every advert from that repeater (signature checked, flood or zero-hop) sets the clock to the advert's
+timestamp. Moving forward is always allowed (the clock restarts at a fixed date after a reboot);
+moving back is allowed by at most 60 s, a larger step back is refused - so a replayed old advert or a
+source whose clock went wrong cannot turn the clock back, and this node's own advert timestamps stay
+increasing. Flood hops add a few seconds of delay, so the clock ends up that much behind the source.
+With `lp debug 1` each correction is printed on the USB console.
+
 ### Diagnostics
 
 | Command | Meaning |
@@ -151,7 +166,7 @@ one-point calibration typically moves readings by a few percent, which matters f
 * Sniff mode cannot guarantee reception of nodes that send short (8-symbol, pre-mid-2025 MeshCore)
   preambles; use `set lp.rx cont` in such a mesh.
 * The clock restarts at a fixed date after power loss or reboot until synced (as stock without an RTC
-  chip).
+  chip), by `clock sync` / `time` or by the adverts of a trusted repeater (`set lp.timesrc`).
 
 ## Building
 

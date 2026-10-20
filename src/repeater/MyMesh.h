@@ -62,10 +62,6 @@ struct RepeaterStats {
   uint32_t n_recv_errors;
 };
 
-#ifndef MAX_CLIENTS
-  #define MAX_CLIENTS           32
-#endif
-
 struct NeighbourInfo {
   mesh::Identity id;
   uint32_t advert_timestamp;
@@ -74,11 +70,11 @@ struct NeighbourInfo {
 };
 
 #ifndef FIRMWARE_BUILD_DATE
-  #define FIRMWARE_BUILD_DATE   "14 Aug 2026"
+  #define FIRMWARE_BUILD_DATE   "15 Oct 2026"
 #endif
 
 #ifndef FIRMWARE_VERSION
-  #define FIRMWARE_VERSION   "v1.17.1"
+  #define FIRMWARE_VERSION   "v1.18.0"
 #endif
 
 #define FIRMWARE_ROLE "repeater"
@@ -194,6 +190,9 @@ public:
   NodePrefs* getNodePrefs() {
     return &_prefs;
   }
+  bool isHiddenNode() const {
+    return _prefs.advert_interval == 0 && _prefs.flood_advert_interval == 0;
+  }
 
   void savePrefs() override {
     _cli.savePrefs(_fs);
@@ -238,6 +237,19 @@ public:
   void loadLpPrefs(LoRaRadio::LpConfig& lp);
   bool saveLpPrefs(const LoRaRadio::LpConfig& lp);
   bool handleLpCommand(char* command, char* reply);
+
+  // [LP] clock follows the (signature-checked) adverts of one trusted repeater, 'set lp.timesrc'
+  struct TimeSync {
+    uint8_t  key[PUB_KEY_SIZE];   // trusted repeater's public key, all zero = off
+    uint32_t syncs, rejects;      // corrections applied / refused (clock would go back > TIMESYNC_MAX_BACK_S)
+    int32_t  last_delta;          // seconds, last correction applied or refused
+    bool     last_rejected;
+    unsigned long last_ms;        // millis() of the last applied or refused correction, 0 = none yet
+  } _tsync;
+  static const int32_t TIMESYNC_MAX_BACK_S = 60;
+  void loadTimeSource();
+  bool saveTimeSource();
+  void syncClockFromAdvert(const mesh::Identity& id, uint32_t timestamp);
 
 #if defined(WITH_BRIDGE)
   void setBridgeState(bool enable) override {

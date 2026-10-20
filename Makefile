@@ -47,7 +47,7 @@ LAB_SRC  := src/lab/main.c $(HAL_SRC) $(USB_SRC)
 
 -include repeater.mk
 
-# host unit tests (flash file system with simulated power loss)
+# host unit tests: flash file system with simulated power loss; node prefs compatibility
 HOSTCXX ?= g++
 .PHONY: test
 test:
@@ -55,6 +55,13 @@ test:
 	$(HOSTCXX) -std=gnu++17 -O1 -g -fsanitize=address,undefined -Isrc/compat -Isrc -Isrc/hal \
 	  test/test_flashfs.cpp src/compat/flashfs.cpp -o $(BUILD)/host/test_flashfs
 	ASAN_OPTIONS=detect_leaks=0 $(BUILD)/host/test_flashfs   # power-loss longjmps leak on purpose
+	$(HOSTCXX) -std=gnu++17 -O1 -g -fsanitize=address,undefined -DNRF52_PLATFORM -DARDUINO=10800 -Itest/mock \
+	  -Isrc/compat -Isrc/meshcore -Isrc -Isrc/hal -I$(TP)/crypto -I$(TP)/ed25519 test/test_prefs.cpp test/host_stubs.cpp \
+	  src/meshcore/helpers/ConfigSerializer.cpp src/meshcore/helpers/DynamicConfigSerializer.cpp \
+	  src/meshcore/helpers/CommonRadioPrefs.cpp src/meshcore/helpers/TxtDataHelpers.cpp src/meshcore/Utils.cpp \
+	  src/compat/arduino_compat.cpp $(addprefix $(TP)/crypto/,SHA256.cpp Hash.cpp AES128.cpp AESCommon.cpp BlockCipher.cpp Crypto.cpp) \
+	  -o $(BUILD)/host/test_prefs
+	UBSAN_OPTIONS=print_stacktrace=0 $(BUILD)/host/test_prefs
 
 .PHONY: all lab clean
 all: lab

@@ -343,7 +343,7 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
       int results_offset = 0;
       uint8_t results_buffer[130];
       for(int index = 0; index < count && index + offset < neighbours_count; index++){
-        
+
         // stop if we can't fit another entry in results
         int entry_size = pubkey_prefix_length + 4 + 1;
         if(results_offset + entry_size > sizeof(results_buffer)){
@@ -625,6 +625,7 @@ static bool isShare(const mesh::Packet *packet) {
 void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32_t timestamp,
                           const uint8_t *app_data, size_t app_data_len) {
   mesh::Mesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len); // chain to super impl
+  syncClockFromAdvert(id, timestamp);   // [LP] trusted time source
 
   // if this a zero hop advert (and not via 'Share'), add it to neighbours
   if (packet->getPathHashCount() == 0 && !isShare(packet)) {
@@ -679,7 +680,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
     memcpy(&sender_timestamp, data, 4); // timestamp (by sender's RTC clock - which could be wrong)
     uint8_t flags = (data[4] >> 2);        // message attempt number, and other flags
 
-    if (!(flags == TXT_TYPE_PLAIN || flags == TXT_TYPE_CLI_DATA)) {
+    if (!(flags == TXT_TYPE_PLAIN || flags == TXT_TYPE_CLI_DATA || flags == TXT_TYPE_CLI_COMMAND)) {
       MESH_DEBUG_PRINTLN("onPeerDataRecv: unsupported text type received: flags=%02x", (uint32_t)flags);
     } else if (sender_timestamp >= client->last_timestamp) { // prevent replay attacks
       bool is_retry = (sender_timestamp == client->last_timestamp);
@@ -765,6 +766,7 @@ void MyMesh::onControlDataRecv(mesh::Packet* packet) {
   uint8_t type = packet->payload[0] & 0xF0;    // just test upper 4 bits
   if (type == CTL_TYPE_NODE_DISCOVER_REQ && packet->payload_len >= 6
       && !_prefs.disable_fwd && discover_limiter.allow(rtc_clock.getCurrentTime())
+      && !isHiddenNode()   // this node wishes to NOT be discoverable
   ) {
     int i = 1;
     uint8_t  filter = packet->payload[i++];
@@ -893,6 +895,7 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.advert_interval = 0;
   _prefs.flood_advert_interval = 0;
 #endif
+  _prefs.loop_detect = LOOP_DETECT_MINIMAL;
 
   // bridge defaults
   _prefs.bridge_enabled = 1;    // enabled
@@ -931,6 +934,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
   _fs = fs;
   // load persisted prefs
   _cli.loadPrefs(_fs);
+  loadTimeSource();   // [LP]
   acl.load(_fs, self_id);
   // TODO: key_store.begin();
   region_map.load(_fs);
@@ -967,8 +971,8 @@ void MyMesh::begin(FILESYSTEM *fs) {
   radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
   MESH_DEBUG_PRINTLN("RX Boosted Gain Mode: %s",
                      radio_driver.getRxBoostedGainMode() ? "Enabled" : "Disabled");
-  board.setLoRaFemLnaEnabled(_prefs.radio_fem_rxgain);
-  board.setLoRaFemPaGainEnabled(_prefs.radio_fem_txgain);
+
+  board.attachDynamicPrefs(_prefs.getCustom());
 
   updateAdvertTimer();
   updateFloodAdvertTimer();
@@ -1144,7 +1148,7 @@ void MyMesh::formatRadioStatsReply(char *reply) {
 }
 
 void MyMesh::formatPacketStatsReply(char *reply) {
-  StatsFormatHelper::formatPacketStats(reply, radio_driver, getNumSentFlood(), getNumSentDirect(), 
+  StatsFormatHelper::formatPacketStats(reply, radio_driver, getNumSentFlood(), getNumSentDirect(),
                                        getNumRecvFlood(), getNumRecvDirect());
 }
 
@@ -1354,8 +1358,89 @@ bool MyMesh::saveLpPrefs(const LoRaRadio::LpConfig& lp) {
   return ok;
 }
 
+#define LP_TIMESRC_FILE  "/lp_timesrc"   // 32-byte public key of the trusted repeater
+
+void MyMesh::loadTimeSource() {
+  memset(&_tsync, 0, sizeof(_tsync));
+  File f = _fs->open(LP_TIMESRC_FILE);
+  if (f) {
+    if (f.read(_tsync.key, PUB_KEY_SIZE) != PUB_KEY_SIZE) memset(_tsync.key, 0, PUB_KEY_SIZE);
+    f.close();
+  }
+}
+
+bool MyMesh::saveTimeSource() {
+  _fs->remove(LP_TIMESRC_FILE);
+  if (mesh::Utils::isZeroes(_tsync.key, PUB_KEY_SIZE)) return true;   // off: no file
+  File f = _fs->open(LP_TIMESRC_FILE, FILE_O_WRITE);
+  if (!f) return false;
+  bool ok = f.write(_tsync.key, PUB_KEY_SIZE) == PUB_KEY_SIZE;
+  f.close();
+  return ok;
+}
+
+// Called for every advert whose signature checked out (Mesh::onRecvPacket), once per advert (dedup by
+// packet hash). The advert timestamp is the source's clock when it was sent; flood hops add a few
+// seconds of delay, which is accepted. Forward corrections are always applied (our clock restarts at
+// a fixed date after reboot); going back is limited, so a replayed old advert or a source whose
+// clock went wrong cannot drag ours back - and our own advert timestamps stay monotonic for the
+// neighbours, which drop adverts older than the last one they saw.
+void MyMesh::syncClockFromAdvert(const mesh::Identity& id, uint32_t timestamp) {
+  if (mesh::Utils::isZeroes(_tsync.key, PUB_KEY_SIZE) || memcmp(id.pub_key, _tsync.key, PUB_KEY_SIZE) != 0) return;
+  int64_t delta = (int64_t)timestamp - (int64_t)rtc_clock.getCurrentTime();
+  if (delta == 0) return;
+  _tsync.last_delta = delta > INT32_MAX ? INT32_MAX : (delta < INT32_MIN ? INT32_MIN : (int32_t)delta);
+  _tsync.last_ms = millis() | 1;
+  _tsync.last_rejected = delta < -TIMESYNC_MAX_BACK_S;
+  if (_tsync.last_rejected) {
+    _tsync.rejects++;
+  } else {
+    rtc_clock.setCurrentTime(timestamp);
+    _tsync.syncs++;
+  }
+  if (radio_driver.debugLevel() >= 1) {
+    Serial.printf("timesrc: advert %lu, clock %+ld s %s\n", (unsigned long)timestamp, (long)_tsync.last_delta,
+                  _tsync.last_rejected ? "REFUSED (back too far)" : "applied");
+  }
+}
+
 bool MyMesh::handleLpCommand(char* command, char* reply) {
   LoRaRadio::LpConfig lp = radio_driver.lpConfig();
+  if (strcmp(command, "get lp.timesrc") == 0) {
+    if (mesh::Utils::isZeroes(_tsync.key, PUB_KEY_SIZE)) { strcpy(reply, "> off"); return true; }
+    char hex[PUB_KEY_SIZE * 2 + 1];
+    mesh::Utils::toHex(hex, _tsync.key, PUB_KEY_SIZE);
+    int n = sprintf(reply, "> %s syncs=%lu refused=%lu", hex, (unsigned long)_tsync.syncs, (unsigned long)_tsync.rejects);
+    if (_tsync.last_ms) {
+      sprintf(reply + n, " last=%+lds%s %lum ago", (long)_tsync.last_delta, _tsync.last_rejected ? "(refused)" : "",
+              (unsigned long)((millis() - _tsync.last_ms) / 60000));
+    }
+    return true;
+  }
+  if (memcmp(command, "set lp.timesrc ", 15) == 0) {
+    const char* val = &command[15];
+    while (*val == ' ') val++;
+    if (strcmp(val, "off") == 0) {
+      memset(&_tsync, 0, sizeof(_tsync));
+    } else {
+      int len = strlen(val);
+      while (len > 0 && val[len - 1] == ' ') len--;
+      bool hex_ok = len == PUB_KEY_SIZE * 2;
+      for (int i = 0; hex_ok && i < len; i++) hex_ok = mesh::Utils::isHexChar(val[i]);
+      char tmp[PUB_KEY_SIZE * 2 + 1];
+      uint8_t key[PUB_KEY_SIZE];
+      if (hex_ok) { memcpy(tmp, val, len); tmp[len] = 0; }
+      if (!hex_ok || !mesh::Utils::fromHex(key, PUB_KEY_SIZE, tmp) || mesh::Utils::isZeroes(key, PUB_KEY_SIZE)) {
+        strcpy(reply, "Err - full public key (64 hex chars) or off");
+        return true;
+      }
+      if (self_id.matches(key)) { strcpy(reply, "Err - that is this node's own key"); return true; }
+      memset(&_tsync, 0, sizeof(_tsync));
+      memcpy(_tsync.key, key, PUB_KEY_SIZE);
+    }
+    strcpy(reply, saveTimeSource() ? "OK" : "Err - save failed");
+    return true;
+  }
   if (strcmp(command, "lp") == 0 || strcmp(command, "get lp") == 0) {
     uint32_t rx = radio_driver.sniffRxUs(), sl = radio_driver.sniffSleepUs();
     bool sniff = lp.rx_mode == LoRaRadio::RX_SNIFF && sl;

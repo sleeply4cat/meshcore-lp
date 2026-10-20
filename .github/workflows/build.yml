@@ -1,7 +1,7 @@
 name: build
 
 # Every push / PR: tests + release build, packages kept as a workflow artifact.
-# A pushed tag v* (e.g. v1.17.1-lp2): the same build with that version string, published as a
+# A pushed tag v* (e.g. v1.18.0-lp2): the same build with that version string, published as a
 # GitHub Release with the packages attached.
 
 on:

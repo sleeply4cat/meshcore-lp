@@ -64,6 +64,7 @@ public:
   bool sniffActive() const { return _sniff_active; }
   bool txInhibited() const { return _lp.tx_inhibit != 0; }
   void setDebug(uint8_t level) { _debug = level; }   // 1: anomalies, 2: every IRQ
+  uint8_t debugLevel() const { return _debug; }
 
   // mesh::Radio
   void begin() override;
