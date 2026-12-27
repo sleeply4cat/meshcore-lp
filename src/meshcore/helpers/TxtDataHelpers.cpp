@@ -56,7 +56,8 @@ union int32_Float_t
 //_ftoa function 
 static void _ftoa(float f, char *p, int *status) 
 {
-  int32_t mantissa, int_part, frac_part;
+  uint32_t mantissa;  // [LP] unsigned shifts discard the integer bits of the significand
+  int32_t int_part, frac_part;
   int16_t exp2;
   int32_Float_t x;
  

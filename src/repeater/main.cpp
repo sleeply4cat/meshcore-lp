@@ -86,6 +86,7 @@ int main(void) {
   }
   sys_boot_stage(22);
   if (!radio_driver.init(lp)) halt_blink();
+  rtc_clock.begin();  // [LP] sx_init has enabled the shared VCC rail and waited for it to settle
   sys_boot_stage(3);
 
   fast_rng.begin(radio_driver.getRngSeed());

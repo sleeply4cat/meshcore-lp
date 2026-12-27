@@ -26,7 +26,7 @@ static uint32_t crc32(const uint8_t* p, uint32_t n) {
 }
 
 static bool bank_valid(int b, FsHeader* out) {
-  const FsHeader* h = (const FsHeader*)bank_addr[b];
+  const FsHeader* h = reinterpret_cast<const FsHeader*>(static_cast<uintptr_t>(bank_addr[b]));
   if (h->magic != FS_MAGIC || h->len > BANK_SIZE - sizeof(FsHeader)) return false;
   if (crc32((const uint8_t*)(bank_addr[b] + sizeof(FsHeader)), h->len) != h->crc) return false;
   *out = *h;

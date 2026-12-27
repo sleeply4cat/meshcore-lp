@@ -1,5 +1,9 @@
 // Host test: node prefs file compatibility and the radio CLI commands (MeshCore CommonRadioPrefs).
+#include <Arduino.h>
 #include <helpers/CommonCLI.h>
+#include <helpers/ReplyEchoGuard.h>
+#include <helpers/UTF8Helpers.h>
+#include <helpers/RoutingPolicy.h>
 #include "target.h"
 #include <string>
 #include <stdio.h>
@@ -26,12 +30,26 @@ static void checkFields(NodePrefs& p, const char* tag) {
   CHECK(p.flood_advert_interval == 12); CHECK(p.adc_multiplier > 1.72f && p.adc_multiplier < 1.73f); CHECK(p.disable_fwd == 0);
 }
 int main() {
-  // 1. a /prefs.json written by v1.17.1-lp1 loads into 1.18 prefs
+  // 1. Legacy settings must survive an upgrade without enabling a new password.
   Cap in; in.s = PREFS_1171; NodePrefs p; p.loop_detect = 1;  // constructor default would be MINIMAL in MyMesh
   CHECK(p.loadSerial(in)); checkFields(p, "old->new");
-  // 2. save in the new format, reload
+  CHECK(p.loop_detect == 0 && !p.ro_password[0]);
+  // 1.18 appended a custom object to the 1.17.1 file.
+  Cap in18;
+  in18.s = std::string(PREFS_1171, strlen(PREFS_1171) - 1) + R"(,custom:{foo:"12"}})";
+  NodePrefs prev;
+  CHECK(prev.loadSerial(in18)); checkFields(prev, "1.18->1.19");
+  char custom[16];
+  CHECK(prev.getCustom()->getByKey("foo", custom, sizeof(custom) - 1));
+  CHECK(strcmp(custom, "12") == 0 && !prev.ro_password[0] && prev.gps_first_fix == -1);
+  // 2. Save and reload the 1.19 fields.
+  strcpy(p.ro_password, "observer");
+  p.getGpsPrefs()->setGpsPeriod(90);
+  p.getGpsPrefs()->setFirstFixTimeout(120);
+  CHECK(p.isDirty());
   Cap out; CHECK(p.saveSerial(out)); printf("new: %s\n", out.s.c_str()); CHECK(out.s.find("custom:{}") != std::string::npos);
   NodePrefs q; CHECK(q.loadSerial(out)); checkFields(q, "new->new");
+  CHECK(strcmp(q.ro_password, "observer") == 0 && q.gps_period == 90 && q.gps_first_fix == 120);
   // 3. radio commands now handled by CommonRadioPrefs
   CommonRadioPrefs* r = q.getRadioPrefs(); char reply[160];
   q.clearDirty();
@@ -53,5 +71,20 @@ int main() {
   Cap o2; q.saveSerial(o2); printf("with custom: ...%s\n", o2.s.c_str() + o2.s.find("custom"));
   NodePrefs w; CHECK(w.loadSerial(o2)); char v[16]; CHECK(w.getCustom()->getByKey("foo", v, sizeof v - 1)); CHECK(strcmp(v, "12") == 0);
   CHECK(w.sf == 8 && w.tx_power_dbm == 22 && w.path_hash_mode == 2);
+  // 5. Repeater 1.19 accepts padded UTF-8 CLI messages, filters echoes and treats scope 0 as unscoped.
+  const uint8_t msg[] = {1,2,3,4,0,'a',0xd0,0x9a,0,0};
+  CHECK(mesh::isValidUtf8TextAndPadding(msg + 5, sizeof(msg) - 5));
+  CHECK(!mesh::isValidUtf8TextAndPadding(msg + 5, 2));
+  ReplyEchoGuard echo;
+  CHECK(!echo.matches(msg, 8));
+  echo.note(msg, 8);
+  CHECK(echo.matches(msg, 8));
+  mesh::Packet pkt{};
+  pkt.header = ROUTE_TYPE_TRANSPORT_FLOOD | (PAYLOAD_TYPE_RESPONSE << PH_TYPE_SHIFT);
+  pkt.setPathHashSizeAndCount(1, 1);
+  pkt.transport_codes[0] = 0;
+  CHECK(mesh::isFloodHopLimitExceeded(&pkt, 64, 1, 8));
+  pkt.transport_codes[0] = 1;
+  CHECK(!mesh::isFloodHopLimitExceeded(&pkt, 64, 1, 8));
   printf(fails ? "FAILED %d\n" : "ALL OK\n", fails); return fails != 0;
 }

@@ -17,4 +17,5 @@ PATH_HASH_MODE :=
 # Host tools (any Python with adafruit-nrfutil and pyserial)
 PYTHON         := python3
 NRFUTIL        := adafruit-nrfutil
-PORT           := /dev/ttyACM0
+# Set an explicit port when multiple boards are connected.
+PORT           := auto

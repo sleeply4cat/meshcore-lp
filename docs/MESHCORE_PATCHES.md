@@ -1,7 +1,7 @@
 # Changes to the MeshCore sources
 
-`src/meshcore/` and `src/repeater/` are copies of MeshCore `v1.18.0` (`src/`, `src/helpers/` and
-`examples/simple_repeater/`). Protocol behaviour is unchanged; every edit is marked `[LP]` in the code
+`src/meshcore/` and `src/repeater/` are copies of MeshCore [`repeater-v1.19.0`](https://github.com/meshcore-dev/MeshCore/releases/tag/repeater-v1.19.0) at `a2921870` (`src/`, `src/helpers/` and
+`examples/simple_repeater/`). Local adaptations are marked `[LP]` in the code
 (`grep -rn '\[LP\]' src/`). To move to a newer MeshCore, copy the new upstream files over and re-apply
 the marked edits (a three-way merge per file, base = the previous upstream tag, works well:
 `git merge-file <ours> <upstream-old> <upstream-new>`). `make test` includes a check that a
@@ -17,16 +17,16 @@ the marked edits (a three-way merge per file, base = the previous upstream tag, 
 | `repeater/MyMesh.cpp` | `lp …`, `set lp.*`, `get cad`, `start ota …` command handlers, `/lp_prefs` file | low-power receiver settings and diagnostics |
 | `repeater/MyMesh.cpp` | defaults: `LP_QUIET_DEFAULTS` (repeat off, adverts off), CAD on, AGC reset 8 s, optional `LP_DEFAULT_PATH_HASH_MODE` | quiet new nodes, channel access |
 | `repeater/MyMesh.cpp` | `onAdvertRecv()` → `syncClockFromAdvert()`, `set/get lp.timesrc`, `/lp_timesrc` file | clock follows a trusted repeater's adverts (back by at most 60 s) |
-| `repeater/MyMesh.cpp` | `getNextWakeMillis()` adds advert / radio-revert / ACL-save timers | sleep scheduling |
+| `repeater/MyMesh.cpp` | `getNextWakeMillis()` adds advert / radio-revert / ACL-save / telemetry timers | sleep scheduling |
 | `repeater/main.cpp` | rewritten main loop (sleep), hardware RNG for the identity, boot advert only when adverts are enabled | bare metal |
-| `helpers/CommonRadioPrefs.*`, `helpers/CommonCLI.h` | TX power get/set as `int8_t` | `get tx` showed 247 for -9 dBm (backport of upstream PR #3615) |
-| `helpers/CommonRadioPrefs.cpp` | `set af` / `set dutycycle` refuse `nan` / `inf` | NaN passed the range check (backport of upstream PR #3646) |
+| `helpers/AutoDiscoverRTCClock.*`, `repeater/target.*`, `repeater/main.cpp` | J5 software I²C, probe after VCC settles, mirror RTC time in RAM and retry failed writes | same clock commands and chip priority without Wire |
+| `repeater/MyMesh.cpp`, `repeater/ClientSession.h` | schedule sampling by millis, isolate login and subscription checks, validate scalar LPP lengths and reset stale snapshots when fields change | avoid continuous I²C polling and malformed deltas, test ACL persistence and expiry on the host |
+| `helpers/TxtDataHelpers.cpp` | unsigned mantissa for float formatting | avoid signed shift overflow in `get radio` |
 
-Upstream changes taken with 1.18.0 that change repeater behaviour: direct-forwarded ACKs are
-delayed like other direct traffic; new nodes default to `loop.detect minimal` (existing prefs keep
-their value); a node with both advert intervals at 0 does not answer discovery requests; radio
-commands (`set/get radio, tx, af, cad, ...`) moved to `helpers/CommonRadioPrefs.cpp`, which calls the
-global `radio_driver` directly; `power` command; prefs file gains a `custom:{}` object.
+MeshCore 1.19.0 adds read-only logins, telemetry subscriptions, CLI echo and text checks, and
+separate timestamps for requests. Scope zero uses the unscoped hop limit. The signed TX power
+and non-finite airtime fixes previously backported here are now part of upstream.
+`make test` checks settings written by 1.17.1 and 1.18.0 and the new fields in 1.19.0.
 
 Not taken from MeshCore: RadioLib wrappers (replaced by `repeater/LoRaRadio.*` + `hal/sx1262.c`),
 `NRF52Board`/`PromicroBoard` (replaced by `repeater/target.*`), Arduino core, Adafruit LittleFS

@@ -4,7 +4,8 @@
 #include "nrf.h"
 
 FaketecBoard board;
-VolatileRTCClock rtc_clock;
+static VolatileRTCClock fallback_clock;
+AutoDiscoverRTCClock rtc_clock(fallback_clock);
 SensorManager sensors;
 
 void FaketecBoard::begin() {

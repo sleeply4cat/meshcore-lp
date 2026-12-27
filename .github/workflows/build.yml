@@ -1,7 +1,7 @@
 name: build
 
 # Every push / PR: tests + release build, packages kept as a workflow artifact.
-# A pushed tag v* (e.g. v1.18.0-lp2): the same build with that version string, published as a
+# A pushed tag v* (e.g. v1.19.0-lp1): the same build with that version string, published as a
 # GitHub Release with the packages attached.
 
 on:
@@ -77,6 +77,10 @@ jobs:
           {
             echo "MeshCore LP repeater firmware \`$v\`."
             echo
+            if [ -f "docs/releases/$v.md" ]; then
+              cat "docs/releases/$v.md"
+              echo
+            fi
             echo "| File | Use |"
             echo "|---|---|"
             echo "| \`meshcore-lp-repeater-$v.zip\` | serial DFU (\`adafruit-nrfutil dfu serial ... --singlebank\`) |"

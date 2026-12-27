@@ -8,7 +8,7 @@ User-facing behaviour is in the [README](../README.md).
 
 * Lowest possible average current for an always-on MeshCore repeater on nRF52840 + SX1262, without
   losing packets compared to a continuously receiving stock repeater.
-* Protocol behaviour identical to MeshCore 1.18.0; only scheduling, radio access and diagnostics differ.
+* MeshCore 1.19.0 repeater protocol with the local changes listed in [MESHCORE_PATCHES.md](MESHCORE_PATCHES.md).
 * One hardware family (Faketec-style ProMicro + HT-RA62-class module); anything not needed for a
   repeater (BLE at run time, sensors, display, bridges) is left out.
 
@@ -25,7 +25,7 @@ src/compat/               Arduino/Adafruit API shims MeshCore needs (Print/Strea
 src/meshcore/             MeshCore core + helpers (copy, [LP] edits, see MESHCORE_PATCHES.md)
 src/repeater/             MyMesh (simple_repeater), LoRaRadio (radio policy), target (board glue), main
 src/lab/                  "radio lab" firmware: RX-only experiments (detection latency, TCXO, sniff)
-test/                     host unit tests (flash file store with simulated power loss)
+test/                     host tests (flash, settings, CLI, routing, ACL, telemetry, simulated I²C and USB port selection)
 tools/                    flashing, serial monitor, test orchestration and analysis scripts
 third_party/              nrfx, tinyusb (submodules), cmsis, crypto, ed25519
 ```
@@ -38,7 +38,7 @@ third_party/              nrfx, tinyusb (submodules), cmsis, crypto, ed25519
   `make PYTHON=... NRFUTIL=...` or `config.mk` select the host tools.
 * `make repeater` -> `build/repeater.{hex,zip}`; `make release` -> clean tree in `build/release`
   (zip, uf2, optional SoftDevice zip, checksums); `make lab`; `make test`; `make flash-<target> PORT=...`.
-* Releases: push a tag `v<meshcore version>-lp<n>` (e.g. `v1.18.0-lp2`); CI builds with that version string
+* Releases: push a tag `v<meshcore version>-lp<n>` (e.g. `v1.19.0-lp1`); CI builds with that version string
   (`FW_VERSION`) and publishes a GitHub Release with the packages and checksums. Branch builds keep the
   packages as a workflow artifact, versioned `<FW_VERSION>-<commit>`.
 * Radio defaults for a freshly erased node come from `config.mk` (`LORA_FREQ/BW/SF/CR/TX_POWER`,
@@ -53,7 +53,10 @@ third_party/              nrfx, tinyusb (submodules), cmsis, crypto, ed25519
 * DFU: `tools/dfu.py` does what PlatformIO does - 1200-baud touch, wait for the bootloader port, then
   `adafruit-nrfutil dfu serial`. Wait a few seconds after the bootloader port appears before starting
   DFU: a host process probing new serial ports (modem managers) can wedge the bootloader, which then
-  needs a hardware reset.
+  needs a hardware reset. Set `PORT` to the application's current port or a USB by-id link.
+  The tool follows its serial number and USB location through re-enumeration and checks them
+  again before each attempt. Ambiguous matches are rejected. On ProMicro boards sharing the
+  bootloader VID/PID, the USB interface distinguishes TinyUSB Serial from nRF Serial.
 
 ## 4. Runtime architecture
 
@@ -252,4 +255,4 @@ Checklist for another board, module or mesh:
 * Root cause of the rare health-check re-initialisation.
 * Optional listen-before-talk in sniff before every TX (closes the ~10-25 ms blind window before a
   transmission); not needed so far given the measurements.
-* Low-voltage shutdown (SYSTEMOFF + comparator wake) and a clock that survives soft resets.
+* Low-voltage shutdown (SYSTEMOFF + comparator wake) and retaining software time across soft resets on boards without an external RTC.

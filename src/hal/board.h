@@ -24,6 +24,10 @@
 #define PIN_VBAT         PIN(0, 31)   // AIN7, divider to battery
 #define VBAT_AIN         7
 
+// Optional external RTC bus. This is the Faketec J5 I2C/OLED connector, shared with any display.
+#define PIN_I2C_SDA      PIN(1, 4)
+#define PIN_I2C_SCL      PIN(0, 11)
+
 // Faketec v4 MOSFET switched outputs (have pull-downs on the PCB): keep them low.
 #define PIN_MOSFET1      PIN(0, 24)
 #define PIN_MOSFET2      PIN(0, 6)

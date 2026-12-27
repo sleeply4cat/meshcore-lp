@@ -9,7 +9,7 @@ TP       := third_party
 # host tools: a Python with adafruit-nrfutil + pyserial (e.g. a venv: make PYTHON=venv/bin/python)
 PYTHON   ?= python3
 NRFUTIL  ?= adafruit-nrfutil
-PORT     ?= /dev/ttyACM0
+PORT     ?= auto
 BUILD    := build
 
 CROSS    := arm-none-eabi-
@@ -47,21 +47,28 @@ LAB_SRC  := src/lab/main.c $(HAL_SRC) $(USB_SRC)
 
 -include repeater.mk
 
-# host unit tests: flash file system with simulated power loss; node prefs compatibility
+# Host tests: flash power loss, settings migration, radio CLI and external RTCs.
 HOSTCXX ?= g++
+HOST_FLAGS := -std=gnu++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
+HOST_MESH_FLAGS := $(HOST_FLAGS) -DNRF52_PLATFORM -DARDUINO=10800 -Itest/mock -Isrc/compat -Isrc/meshcore -Isrc -Isrc/hal -I$(TP)/crypto -I$(TP)/ed25519
 .PHONY: test
 test:
+	$(PYTHON) -B test/test_dfu.py
 	@mkdir -p $(BUILD)/host
-	$(HOSTCXX) -std=gnu++17 -O1 -g -fsanitize=address,undefined -Isrc/compat -Isrc -Isrc/hal \
+	$(HOSTCXX) $(HOST_FLAGS) -Isrc/compat -Isrc -Isrc/hal \
 	  test/test_flashfs.cpp src/compat/flashfs.cpp -o $(BUILD)/host/test_flashfs
 	ASAN_OPTIONS=detect_leaks=0 $(BUILD)/host/test_flashfs   # power-loss longjmps leak on purpose
-	$(HOSTCXX) -std=gnu++17 -O1 -g -fsanitize=address,undefined -DNRF52_PLATFORM -DARDUINO=10800 -Itest/mock \
-	  -Isrc/compat -Isrc/meshcore -Isrc -Isrc/hal -I$(TP)/crypto -I$(TP)/ed25519 test/test_prefs.cpp test/host_stubs.cpp \
+	$(HOSTCXX) $(HOST_MESH_FLAGS) test/test_prefs.cpp test/host_stubs.cpp \
 	  src/meshcore/helpers/ConfigSerializer.cpp src/meshcore/helpers/DynamicConfigSerializer.cpp \
-	  src/meshcore/helpers/CommonRadioPrefs.cpp src/meshcore/helpers/TxtDataHelpers.cpp src/meshcore/Utils.cpp \
+	  src/meshcore/helpers/CommonRadioPrefs.cpp src/meshcore/helpers/TxtDataHelpers.cpp src/meshcore/Utils.cpp src/meshcore/Packet.cpp \
 	  src/compat/arduino_compat.cpp $(addprefix $(TP)/crypto/,SHA256.cpp Hash.cpp AES128.cpp AESCommon.cpp BlockCipher.cpp Crypto.cpp) \
 	  -o $(BUILD)/host/test_prefs
-	UBSAN_OPTIONS=print_stacktrace=0 $(BUILD)/host/test_prefs
+	$(BUILD)/host/test_prefs
+	$(HOSTCXX) $(HOST_MESH_FLAGS) test/test_rtc.cpp src/meshcore/helpers/AutoDiscoverRTCClock.cpp -o $(BUILD)/host/test_rtc
+	$(BUILD)/host/test_rtc
+	$(HOSTCXX) $(HOST_MESH_FLAGS) test/test_sessions.cpp src/meshcore/helpers/ClientACL.cpp \
+	  src/compat/flashfs.cpp -o $(BUILD)/host/test_sessions
+	$(BUILD)/host/test_sessions
 
 .PHONY: all lab clean
 all: lab
@@ -103,10 +110,10 @@ UF2CONV  := tools/uf2conv.py
 	$(PYTHON) $(UF2CONV) -c -f 0xADA52840 -o $@ $< >/dev/null
 
 flash-%: $(BUILD)/%.zip
-	$(PYTHON) tools/dfu.py $(PORT) $<
+	$(PYTHON) tools/dfu.py "$(PORT)" "$<"
 
 flashsd-%: $(BUILD)/%-sd.zip
-	$(PYTHON) tools/dfu.py $(PORT) $<
+	$(PYTHON) tools/dfu.py "$(PORT)" "$<"
 
 clean:
 	rm -rf $(BUILD)

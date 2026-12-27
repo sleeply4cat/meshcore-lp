@@ -1,7 +1,7 @@
 # MeshCore LP repeater
 
 A low-power MeshCore **repeater** firmware for the nRF52840 ProMicro + SX1262 "Faketec" class of
-boards. It speaks the normal MeshCore protocol (based on MeshCore 1.18.0) and is managed with the
+boards. It speaks the normal MeshCore protocol (based on MeshCore 1.19.0) and is managed with the
 usual tools and CLI, but it is written bare-metal (no Arduino core, no RadioLib, no SoftDevice at
 run time) so that it can keep the radio receiver mostly asleep without losing packets.
 
@@ -27,6 +27,9 @@ differs.
   wired as on the Faketec v4 PCB (`src/hal/board.h`).
 * The module's RXEN input is driven by the firmware (high in receive). Modules that leave it floating
   lose noticeable sensitivity - if you adapt the pin map, keep it driven.
+* Optional I²C clock on J5 (SDA P1.04, SCL P0.11). The firmware probes DS3231, RV3028,
+  PCF8563 and RX8130CE at startup, in that order. The RV3028 uses MeshCore's `0xB4`
+  backup setting, which enables trickle charging. Check that the backup source supports charging.
 
 Other wirings need `src/hal/board.h` (pins) and possibly `SX126X_TCXO_VOLTAGE_CODE` adapted.
 
@@ -37,9 +40,12 @@ Download the packages from [Releases](https://github.com/sleeply4cat/meshcore-lp
 
 | File | Use |
 |---|---|
-| `…<version>.zip` | serial DFU: `adafruit-nrfutil dfu serial -pkg <file>.zip -p <port> -b 115200 --singlebank` (or `make flash-repeater` for a local build) |
+| `…<version>.zip` | serial DFU: `adafruit-nrfutil dfu serial -pkg <file>.zip -p <port> -b 115200 --singlebank` (or `make flash-repeater PORT=/dev/ttyACM0` for a local build) |
 | `…<version>.uf2` | double-tap RESET, copy to the bootloader's USB drive |
 | `…<version>-sd.zip` | same as the `.zip` plus the S140 SoftDevice, for a chip whose SoftDevice was erased |
+
+With multiple boards attached, specify the intended application or bootloader port. A
+`/dev/serial/by-id/…` link works too. Automatic selection requires exactly one supported board.
 
 Settings are kept across updates of this firmware. Stock and this firmware store settings
 differently: switching between them (either way) starts the node with default settings, so export
@@ -55,7 +61,7 @@ password <new admin password>
 set name <name>
 set lat <lat> / set lon <lon>
 set radio <freq>,<bw>,<sf>,<cr>      # if your mesh does not use the build default
-clock sync                           # or: time <epoch>
+time <epoch>                         # from a remote client you can use clock sync
 set repeat on
 set advert.interval 240              # local advert, minutes (0 = off)
 set flood.advert.interval 12         # flood advert, hours (0 = off)
@@ -133,7 +139,14 @@ with **no timeout**: the node is off the mesh until it is updated or reset / pow
 The default multiplier is stock's (1.815). Divider resistors and ADC gain vary between boards: a
 one-point calibration typically moves readings by a few percent, which matters for state of charge.
 
-### Clock from a trusted repeater
+### Clock and trusted time source
+
+Use `clock` to read UTC, `time <epoch>` over USB or `clock sync` from a remote client to set it.
+These commands follow the normal MeshCore rules. A detected RTC is used automatically.
+Without a module the software clock starts at a fixed date after each reboot.
+If a detected RTC stops responding, the software clock keeps ticking. A correction made
+during the outage is written back on a subsequent time query when the chip responds again.
+A pending correction lives in RAM and is lost on reset.
 
 | Command | Meaning |
 |---|---|
@@ -141,11 +154,9 @@ one-point calibration typically moves readings by a few percent, which matters f
 | `set lp.timesrc off` | stop (default) |
 | `get lp.timesrc` | the key, corrections applied / refused, the last correction and how long ago |
 
-Every advert from that repeater (signature checked, flood or zero-hop) sets the clock to the advert's
-timestamp. Moving forward is always allowed (the clock restarts at a fixed date after a reboot);
-moving back is allowed by at most 60 s, a larger step back is refused - so a replayed old advert or a
-source whose clock went wrong cannot turn the clock back, and this node's own advert timestamps stay
-increasing. Flood hops add a few seconds of delay, so the clock ends up that much behind the source.
+A verified advert from that repeater (flood or zero-hop) can advance the clock by any amount or
+move it back by up to 60 seconds, including on nodes with an RTC. Larger backwards steps are
+refused. Outgoing adverts use the corrected time. Flood hops can add a few seconds of delay.
 With `lp debug 1` each correction is printed on the USB console.
 
 ### Diagnostics
@@ -165,8 +176,6 @@ With `lp debug 1` each correction is printed on the USB console.
   gets one watchdog reset about a minute after boot. Harmless.
 * Sniff mode cannot guarantee reception of nodes that send short (8-symbol, pre-mid-2025 MeshCore)
   preambles; use `set lp.rx cont` in such a mesh.
-* The clock restarts at a fixed date after power loss or reboot until synced (as stock without an RTC
-  chip), by `clock sync` / `time` or by the adverts of a trusted repeater (`set lp.timesrc`).
 
 ## Building
 

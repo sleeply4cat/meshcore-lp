@@ -6,6 +6,7 @@
 #include <helpers/ArduinoHelpers.h>
 #include <helpers/SensorManager.h>
 #include <helpers/KeyValueStore.h>
+#include <helpers/AutoDiscoverRTCClock.h>
 #include "LoRaRadio.h"
 #include "hal/adc.h"
 #include "hal/board.h"
@@ -40,7 +41,7 @@ extern uint32_t g_bootloader_reboot_at;
 extern uint8_t  g_bootloader_magic;   // GPREGRET for the bootloader: 0x57 USB DFU, 0xA8 BLE OTA
 // 'start ota [usb|ble]': shared by the MeshCore CLI hook and the board callback
 bool ota_command(const char* arg, char reply[]);
-extern VolatileRTCClock rtc_clock;
+extern AutoDiscoverRTCClock rtc_clock;
 extern SensorManager sensors;
 
 #define WRAPPER_CLASS LoRaRadio
