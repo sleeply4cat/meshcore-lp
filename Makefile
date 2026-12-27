@@ -51,6 +51,9 @@ LAB_SRC  := src/lab/main.c $(HAL_SRC) $(USB_SRC)
 HOSTCXX ?= g++
 HOST_FLAGS := -std=gnu++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
 HOST_MESH_FLAGS := $(HOST_FLAGS) -DNRF52_PLATFORM -DARDUINO=10800 -Itest/mock -Isrc/compat -Isrc/meshcore -Isrc -Isrc/hal -I$(TP)/crypto -I$(TP)/ed25519
+HOST_CRYPTO := $(addprefix $(TP)/crypto/,SHA256.cpp Hash.cpp AES128.cpp AESCommon.cpp BlockCipher.cpp Crypto.cpp)
+HOST_BLACKLIST := test/host_stubs.cpp src/repeater/Blacklist.cpp src/compat/flashfs.cpp \
+  src/compat/arduino_compat.cpp src/meshcore/Utils.cpp src/meshcore/Packet.cpp $(HOST_CRYPTO)
 .PHONY: test
 test:
 	$(PYTHON) -B test/test_dfu.py
@@ -61,7 +64,7 @@ test:
 	$(HOSTCXX) $(HOST_MESH_FLAGS) test/test_prefs.cpp test/host_stubs.cpp \
 	  src/meshcore/helpers/ConfigSerializer.cpp src/meshcore/helpers/DynamicConfigSerializer.cpp \
 	  src/meshcore/helpers/CommonRadioPrefs.cpp src/meshcore/helpers/TxtDataHelpers.cpp src/meshcore/Utils.cpp src/meshcore/Packet.cpp \
-	  src/compat/arduino_compat.cpp $(addprefix $(TP)/crypto/,SHA256.cpp Hash.cpp AES128.cpp AESCommon.cpp BlockCipher.cpp Crypto.cpp) \
+	  src/compat/arduino_compat.cpp $(HOST_CRYPTO) \
 	  -o $(BUILD)/host/test_prefs
 	$(BUILD)/host/test_prefs
 	$(HOSTCXX) $(HOST_MESH_FLAGS) test/test_rtc.cpp src/meshcore/helpers/AutoDiscoverRTCClock.cpp -o $(BUILD)/host/test_rtc
@@ -69,6 +72,12 @@ test:
 	$(HOSTCXX) $(HOST_MESH_FLAGS) test/test_sessions.cpp src/meshcore/helpers/ClientACL.cpp \
 	  src/compat/flashfs.cpp -o $(BUILD)/host/test_sessions
 	$(BUILD)/host/test_sessions
+	$(HOSTCXX) $(HOST_MESH_FLAGS) test/test_blacklist.cpp $(HOST_BLACKLIST) -o $(BUILD)/host/test_blacklist
+	ASAN_OPTIONS=detect_leaks=0 $(BUILD)/host/test_blacklist  # simulated power cut
+	$(HOSTCXX) $(HOST_MESH_FLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections \
+	  test/test_flood_routes.cpp $(HOST_BLACKLIST) src/meshcore/Mesh.cpp src/meshcore/Dispatcher.cpp \
+	  src/meshcore/helpers/StaticPoolPacketManager.cpp -o $(BUILD)/host/test_flood_routes
+	ASAN_OPTIONS=detect_leaks=0 $(BUILD)/host/test_flood_routes  # firmware packet pool has process lifetime
 
 .PHONY: all lab clean
 all: lab

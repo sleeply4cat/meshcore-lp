@@ -147,6 +147,44 @@ File Adafruit_LittleFS::open(const char* path, uint8_t mode) {
 
 bool Adafruit_LittleFS::exists(const char* path) { return find(path) >= 0; }
 
+bool Adafruit_LittleFS::replaceFile(const char* path, const uint8_t* data, size_t len) {
+  if (!len || len > BANK_SIZE || strlen(path) >= sizeof(_slots[0].name)) return false;
+  int i = find(path);
+  if (i < 0) {
+    for (i = 0; i < MAX_FILES && _slots[i].used; ++i) {}
+    if (i == MAX_FILES) return false;
+  }
+  Slot old = _slots[i];
+  uint8_t* copy = (uint8_t*)malloc(len);
+  if (!copy) return false;
+  memcpy(copy, data, len);
+  Slot& slot = _slots[i];
+  strcpy(slot.name, path);
+  slot.used = slot.dirty = true;
+  slot.data = copy;
+  slot.cap = slot.len = len;
+  if (!commit()) {
+    slot = old;
+    free(copy);
+    return false;
+  }
+  free(old.data);
+  return true;
+}
+
+bool Adafruit_LittleFS::removeAtomic(const char* path) {
+  int i = find(path);
+  if (i < 0) return true;
+  Slot old = _slots[i];
+  _slots[i] = {};
+  if (!commit()) {
+    _slots[i] = old;
+    return false;
+  }
+  free(old.data);
+  return true;
+}
+
 bool Adafruit_LittleFS::remove(const char* path) {
   int i = find(path);
   if (i < 0) return false;

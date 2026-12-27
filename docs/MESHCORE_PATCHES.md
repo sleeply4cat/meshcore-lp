@@ -18,9 +18,12 @@ the marked edits (a three-way merge per file, base = the previous upstream tag, 
 | `repeater/MyMesh.cpp` | defaults: `LP_QUIET_DEFAULTS` (repeat off, adverts off), CAD on, AGC reset 8 s, optional `LP_DEFAULT_PATH_HASH_MODE` | quiet new nodes, channel access |
 | `repeater/MyMesh.cpp` | `onAdvertRecv()` → `syncClockFromAdvert()`, `set/get lp.timesrc`, `/lp_timesrc` file | clock follows a trusted repeater's adverts (back by at most 60 s) |
 | `repeater/MyMesh.cpp` | `getNextWakeMillis()` adds advert / radio-revert / ACL-save / telemetry timers | sleep scheduling |
+| `repeater/Blacklist.*`, `repeater/MyMesh.*` | manual SPb path and channel filters in `filterRecvFloodPacket()` before deduplication | reject unwanted flood copies while allowing alternate paths |
+| `repeater/SerialCommand.h`, `repeater/main.cpp` | reject an entire overlong USB command and reset the input buffer on reconnect | prevent accidental edits from truncated lines |
 | `repeater/main.cpp` | rewritten main loop (sleep), hardware RNG for the identity, boot advert only when adverts are enabled | bare metal |
 | `helpers/AutoDiscoverRTCClock.*`, `repeater/target.*`, `repeater/main.cpp` | J5 software I²C, probe after VCC settles, mirror RTC time in RAM and retry failed writes | same clock commands and chip priority without Wire |
 | `repeater/MyMesh.cpp`, `repeater/ClientSession.h` | schedule sampling by millis, isolate login and subscription checks, validate scalar LPP lengths and reset stale snapshots when fields change | avoid continuous I²C polling and malformed deltas, test ACL persistence and expiry on the host |
+| `repeater/ClientSession.h` | compare telemetry in integer LPP units, preserve the original sample bytes and reject negative thresholds | prevent repeated pushes for unchanged values and keep the strict greater-than comparison at the threshold |
 | `helpers/TxtDataHelpers.cpp` | unsigned mantissa for float formatting | avoid signed shift overflow in `get radio` |
 
 MeshCore 1.19.0 adds read-only logins, telemetry subscriptions, CLI echo and text checks, and

@@ -159,6 +159,34 @@ move it back by up to 60 seconds, including on nodes with an RTC. Larger backwar
 refused. Outgoing adverts use the corrected time. Flood hops can add a few seconds of delay.
 With `lp debug 1` each correction is printed on the USB console.
 
+### Manual flood blacklists
+
+The [St Petersburg CLI](https://meshcore.spb.ru/wiki/blacklist) commands below are available over
+USB and the admin CLI. Both lists start empty. There are no automatic bans.
+
+| Command | Action |
+|---|---|
+| `blacklist path add AABB,CCDD` | Block floods containing any listed relay prefix at any hop. Up to 30 prefixes, 1–4 bytes each. |
+| `blacklist chan add #example,AF` | Block group text and data by verified hashtag channel or one-byte channel hash. Up to 15 entries total. |
+| `blacklist path rem AABB`, `blacklist chan rem #example` | Remove one or more comma-separated entries. |
+| `blacklist path list [offset]`, `blacklist chan list [offset]` | List entries. Continue at the displayed zero-based offset. |
+| `blacklist path clear`, `blacklist chan clear` | Empty the selected list. |
+| `blacklist stats` | Show path and channel drops since boot. A path match takes precedence. |
+
+Path comparison uses the shorter of the configured prefix and the on-air hash. For example,
+`AABB` also matches a one-byte `AA` hop. MeshCore 1.19 currently transmits up to three bytes.
+A channel hash alone can match unrelated channels. Prefer `#name` where possible.
+
+Matching floods are dropped before duplicate detection and local processing, so another route
+can still deliver the same packet. This also affects admin floods and trusted time adverts on
+blocked paths. Direct traffic is unaffected. Each edit is saved as one transaction in
+`/lp_blacklist`. Removing the last rule frees the file. Older LP builds ignore it and retain it during normal
+settings updates. If the file is invalid or its version is unsupported, forwarding continues
+without filters. All blacklist commands report an error and leave the file intact. Restore
+compatible firmware to read the rules.
+
+The USB console rejects lines longer than 159 bytes. Split longer batches into separate commands.
+
 ### Diagnostics
 
 | Command | Meaning |

@@ -190,67 +190,6 @@ uint8_t MyMesh::handleAnonClockReq(const mesh::Identity& sender, uint32_t sender
   return 0;
 }
 
-/* --------------------- Cayenne LPP helpers ----------------------------*/
-
-static float findTelemValue(const uint8_t* buf, uint8_t size, uint8_t channel, uint8_t type, float def_value) {
-  uint8_t i = 0;
-
-  while (i + 2 < size) {
-    // Get channel #
-    uint8_t ch = buf[i++];
-    // Get data type
-    uint8_t t = buf[i++];
-    uint8_t sz = LPPData::getDataSize(t);
-
-    if (ch == channel && t == type) {
-      return LPPData::getFloat(&buf[i], sz, LPPData::getMultiplier(t), LPPData::isSigned(t));
-    }
-    i += sz;  // skip
-  }
-  return def_value;   // not found
-}
-
-/* ------------------ end Cayenne LPP helpers ----------------------*/
-
-bool MyMesh::telemHasChanged(ClientInfo* c) {
-  auto buf = telemetry.getBuffer();
-  uint8_t size = telemetry.getSize();
-  uint8_t i = 0;
-  bool changed = false;
-
-  while (i + 2 < c->extra.sensor.min_deltas_len) {
-    uint8_t ch = c->extra.sensor.min_deltas[i];    // Get channel #
-    uint8_t t = c->extra.sensor.min_deltas[i + 1];     // Get data type
-    uint8_t sz = LPPData::getDataSize(t);
-
-    float min_delta = LPPData::getFloat(&c->extra.sensor.min_deltas[i + 2], sz, LPPData::getMultiplier(t), LPPData::isSigned(t));
-    float pv = LPPData::getFloat(&c->extra.sensor.prev_telem[i + 2], sz, LPPData::getMultiplier(t), LPPData::isSigned(t));
-
-    float v = findTelemValue(buf, size, ch, t, 0.0f);
-    if (abs(v - pv) > min_delta) changed = true;   // Yes, has changed
-
-    i += 2 + sz;  // skip
-  }
-  if (changed) {
-    // take snapshot of all _monitored_ telem values, for next cycle
-    i = 0;
-    while (i + 2 < c->extra.sensor.min_deltas_len) {
-      uint8_t ch = c->extra.sensor.min_deltas[i];    // Get channel #
-      uint8_t t = c->extra.sensor.min_deltas[i + 1];     // Get data type
-      uint8_t sz = LPPData::getDataSize(t);
-
-      c->extra.sensor.prev_telem[i] = ch;
-      c->extra.sensor.prev_telem[i + 1] = t;
-
-      float v = findTelemValue(buf, size, ch, t, 0.0f);
-      LPPData::putFloat(&c->extra.sensor.prev_telem[i + 2], v, sz, LPPData::getMultiplier(t), LPPData::isSigned(t));
-
-      i += 2 + sz;  // skip
-    }
-  }
-  return changed;
-}
-
 int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t *payload, size_t payload_len) {
   // uint32_t now = getRTCClock()->getCurrentTimeUnique();
   // memcpy(reply_data, &now, 4);   // response packets always prefixed with timestamp
@@ -1018,6 +957,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
   _fs = fs;
   // load persisted prefs
   _cli.loadPrefs(_fs);
+  if (!blacklist.load(*_fs)) _err_flags |= ERR_EVENT_DIAG1;  // [LP] details via blacklist stats
   loadTimeSource();   // [LP]
   acl.load(_fs, self_id);
   // TODO: key_store.begin();
@@ -1298,6 +1238,8 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
     command += 3;
   }
 
+  if (blacklist.command(*_fs, command, reply)) return;  // [LP] USB and authenticated admin CLI
+
   // handle ACL related commands
   if (memcmp(command, "setperm ", 8) == 0) {   // format:  setperm {pubkey-hex} {permissions-int8}
     char* hex = &command[8];
@@ -1403,7 +1345,7 @@ void MyMesh::loop() {
       if (!ClientSession::subscribed(*c, curr)) continue;
       RegionEntry* r = region_map.findById(c->extra.sensor.scope_region_id);
       if (r == NULL) continue;   // unknown region scope
-      if (telemHasChanged(c)) {
+      if (ClientSession::telemetryChanged(*c, telemetry.getBuffer(), telemetry.getSize())) {
         TransportKey scope;
         if (region_map.getTransportKeysFor(*r, &scope, 1) > 0) {
           uint8_t tlen = telemetry.getSize();

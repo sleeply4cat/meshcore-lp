@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <Mesh.h>
 #include "MyMesh.h"
+#include "SerialCommand.h"
 #include "hal/usb.h"
 #include "hal/rng.h"
 #include "hal/gpio.h"
@@ -17,7 +18,7 @@ StdRNG fast_rng;
 SimpleMeshTables tables;
 MyMesh the_mesh(board, radio_driver, *new ArduinoMillis(), fast_rng, rtc_clock, tables);
 
-static char command[160];
+static SerialCommand command;
 
 class HwRNG : public mesh::RNG {
 public:
@@ -35,27 +36,20 @@ static void halt_blink(void) {
 
 static void handle_serial_cli(void) {
   int c;
-  int len = strlen(command);
   while ((c = usb_read()) >= 0) {
-    if (c == '\n') continue;
-    if (c == '\r') {
-      Serial.print("\r\n");
-      if (len == 0) continue;
-      char reply[192];
-      reply[0] = 0;
-      the_mesh.handleCommand(0, command, reply);   // no sender_timestamp via serial
+    auto result = command.feed(c);
+    if (c == '\r') Serial.print("\r\n");
+    if (result == SerialCommand::TooLong) {
+      Serial.print("  -> Err - command too long\r\n");
+      command.reset();
+    } else if (result == SerialCommand::Ready) {
+      char reply[192] = {};
+      the_mesh.handleCommand(0, command.data(), reply);
       if (reply[0]) { Serial.print("  -> "); Serial.print(reply); Serial.print("\r\n"); }
-      command[0] = 0;
-      len = 0;
-      continue;
-    }
-    if ((c == 8 || c == 127)) {
-      if (len > 0) { command[--len] = 0; Serial.print("\b \b"); }
-      continue;
-    }
-    if (len < (int)sizeof(command) - 1 && c >= 32) {
-      command[len++] = (char)c;
-      command[len] = 0;
+      command.reset();
+    } else if (result == SerialCommand::Erase) {
+      Serial.print("\b \b");
+    } else if (result == SerialCommand::Echo) {
       Serial.print((char)c);
     }
   }
@@ -104,7 +98,6 @@ int main(void) {
   }
   sys_boot_stage(31);
 
-  command[0] = 0;
   sensors.begin();
   sys_boot_stage(32);
   the_mesh.begin(&InternalFS);
@@ -126,6 +119,7 @@ int main(void) {
 
     bool conn = usb_connected_ms() > 300;   // host tty may echo for a moment after open
     if (conn && !was_connected) {
+      command.reset();
       usb_discard_input();
       Serial.print("\r\nMeshCore-LP repeater ");
       Serial.print(FIRMWARE_VERSION);

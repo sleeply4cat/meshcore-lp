@@ -36,6 +36,7 @@
 #include <helpers/TxtDataHelpers.h>
 #include <helpers/RegionMap.h>
 #include <helpers/RoutingPolicy.h>
+#include "Blacklist.h"
 #include "RateLimiter.h"
 
 // [LP] read /lp_prefs (tolerates files written by older builds with fewer LpConfig fields)
@@ -87,6 +88,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   unsigned long next_local_advert, next_flood_advert;
   bool _logging;
   NodePrefs _prefs;
+  Blacklist blacklist;  // [LP] manual flood filters
   ClientACL  acl;
   ReplyEchoGuard _reply_echo;
   CommonCLI _cli;
@@ -131,13 +133,13 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
 
   File openAppend(const char* fname);
   bool isLooped(const mesh::Packet* packet, const uint8_t max_counters[]);
-  bool telemHasChanged(ClientInfo* c);
 
 protected:
   float getAirtimeBudgetFactor() const override {
     return _prefs.airtime_factor;
   }
 
+  bool filterRecvFloodPacket(mesh::Packet* packet) override { return blacklist.reject(*packet); }
   bool allowPacketForward(const mesh::Packet* packet) override;
   const char* getLogDateTime() override;
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;

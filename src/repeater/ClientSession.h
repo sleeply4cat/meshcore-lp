@@ -46,7 +46,7 @@ inline void unsubscribe(ClientInfo& c) {
   memset(&c.extra.sensor, 0, sizeof(c.extra.sensor));
 }
 
-// Validate both passes of telemHasChanged() before replacing a live subscription.
+// Validate the entire request before replacing a live subscription.
 inline bool subscribe(ClientInfo& c, const uint8_t* data, size_t len, uint16_t scope,
                       uint32_t now, uint16_t limit, uint16_t& timeout) {
   auto& s = c.extra.sensor;
@@ -56,8 +56,10 @@ inline bool subscribe(ClientInfo& c, const uint8_t* data, size_t len, uint16_t s
   const uint8_t* deltas = data + 8;
   for (size_t i = 0; i < count;) {
     if (count - i < 3) return false;
-    size_t size = LPPData::getDataSize(deltas[i + 1]);
+    uint8_t type = deltas[i + 1];
+    size_t size = LPPData::getDataSize(type);
     if (size > sizeof(uint32_t) || size + 2 > count - i) return false;
+    if (LPPData::isSigned(type) && (deltas[i + 2] & 0x80)) return false;
     i += size + 2;
   }
   memcpy(&timeout, data + 4, 2);
@@ -70,6 +72,45 @@ inline bool subscribe(ClientInfo& c, const uint8_t* data, size_t len, uint16_t s
   s.min_deltas_len = count;
   memcpy(s.min_deltas, deltas, count);
   return true;
+}
+
+// LPP scalars are big-endian. Widen before subtracting so even full-range
+// unsigned 32-bit readings and signed zero crossings have an exact delta.
+inline int64_t rawValue(const uint8_t* data, size_t size, bool is_signed) {
+  uint32_t value = 0;
+  for (size_t i = 0; i < size; ++i) value = (value << 8) | data[i];
+  if (is_signed && (data[0] & 0x80)) return int64_t(value) - (int64_t(1) << (8 * size));
+  return value;
+}
+
+inline bool telemetryChanged(ClientInfo& c, const uint8_t* buf, size_t len) {
+  auto& s = c.extra.sensor;
+  uint8_t snapshot[sizeof(s.prev_telem)] = {};
+  bool changed = false;
+  // Keep the subscription's field order and the stock zero for missing readings.
+  for (size_t i = 0; i < s.min_deltas_len;) {
+    const uint8_t channel = s.min_deltas[i], type = s.min_deltas[i + 1];
+    const size_t size = LPPData::getDataSize(type);
+    snapshot[i] = channel;
+    snapshot[i + 1] = type;
+    for (size_t j = 0; j + 2 <= len;) {
+      const size_t n = LPPData::getDataSize(buf[j + 1]);
+      if (j + 2 + n > len) return false;
+      if (buf[j] == channel && buf[j + 1] == type) {
+        memcpy(snapshot + i + 2, buf + j + 2, size);
+        break;
+      }
+      j += 2 + n;
+    }
+    const bool sign = LPPData::isSigned(type);
+    const int64_t delta = rawValue(snapshot + i + 2, size, sign) - rawValue(s.prev_telem + i + 2, size, sign);
+    const int64_t threshold = rawValue(s.min_deltas + i + 2, size, false);
+    if (delta > threshold || delta < -threshold) changed = true;
+    i += 2 + size;
+  }
+  // Changes below the threshold accumulate relative to the last reported sample.
+  if (changed) memcpy(s.prev_telem, snapshot, s.min_deltas_len);
+  return changed;
 }
 
 } // namespace ClientSession

@@ -1,5 +1,6 @@
 #include "mock/flash.h"
 #include "repeater/ClientSession.h"
+#include <CayenneLPP.h>
 
 // The tests exercise the real ACL file format. Key agreement is outside this fixture.
 mesh::Identity::Identity() : pub_key{} {}
@@ -92,8 +93,69 @@ static void test_subscription() {
   assert(!subscribed(c, 101) && !s.push_tag && !s.scope_region_id && !s.expiry_timestamp);
 }
 
+static void test_steady_voltage() {
+  using namespace ClientSession;
+  ClientInfo c{};
+  c.permissions = PERM_ACL_READ_ONLY;
+  uint8_t request[] = {1, 2, 3, 4, 0x10, 0x0e, 0, 4, 1, LPP_VOLTAGE, 0, 0};
+  uint16_t timeout;
+  CayenneLPP sample(4);
+  // Include 4181 mV, where encoding 418 -> float -> integer used to save 417.
+  for (int raw = 0; raw < 4096; ++raw) {
+    int mv = int(1.815f * raw);
+    if (mv < 3000 || mv > 4200) continue;
+    sample.reset();
+    assert(sample.addVoltage(1, mv / 1000.0f) == 4);
+    unsubscribe(c);
+    assert(subscribe(c, request, sizeof(request), 7, 100, 3600, timeout));
+    assert(telemetryChanged(c, sample.getBuffer(), sample.getSize()));
+    assert(!memcmp(c.extra.sensor.prev_telem, sample.getBuffer(), 4));
+    for (int i = 1; i < 60; ++i)
+      assert(!telemetryChanged(c, sample.getBuffer(), sample.getSize()));
+  }
+}
+
+static void test_telemetry_deltas() {
+  using namespace ClientSession;
+  ClientInfo c{};
+  c.permissions = PERM_ACL_READ_ONLY;
+  uint8_t request[] = {1, 2, 3, 4, 60, 0, 0, 8, 1, LPP_VOLTAGE, 0, 5, 1, LPP_TEMPERATURE, 0, 2};
+  uint16_t timeout;
+  assert(subscribe(c, request, sizeof(request), 7, 100, 3600, timeout));
+  auto changed = [&](uint16_t voltage, int16_t temp) {
+    // Reverse the field order and include another channel of the same type.
+    const uint8_t buf[] = {1, LPP_TEMPERATURE, uint8_t(uint16_t(temp) >> 8), uint8_t(temp),
+                           2, LPP_VOLTAGE, 0, 0, 1, LPP_VOLTAGE, uint8_t(voltage >> 8), uint8_t(voltage)};
+    return telemetryChanged(c, buf, sizeof(buf));
+  };
+  assert(changed(383, -1));
+  assert(!changed(387, 0));
+  assert(!changed(388, 1));  // exactly +0.05 V and +0.2 C
+  assert(changed(389, 1));   // cumulative change, snapshot both fields
+  assert(!changed(384, -1));
+  assert(changed(384, -2));
+  assert(changed(378, -2));
+
+  // A negative threshold in the second field must leave the live subscription intact.
+  request[0] = 9;
+  request[11] = 0;
+  request[14] = request[15] = 0xff;
+  assert(!subscribe(c, request, sizeof(request), 8, 110, 3600, timeout));
+  assert(c.extra.sensor.scope_region_id == 7 && c.extra.sensor.push_tag == 0x04030201);
+  assert(!changed(379, -2));
+
+  uint8_t wide[] = {1, 2, 3, 4, 60, 0, 0, 6, 1, LPP_GENERIC_SENSOR, 0xff, 0xff, 0xff, 0xfe};
+  assert(subscribe(c, wide, sizeof(wide), 7, 100, 3600, timeout));
+  uint8_t value[] = {1, LPP_GENERIC_SENSOR, 0xff, 0xff, 0xff, 0xff};
+  assert(telemetryChanged(c, value, sizeof(value)));
+  memset(value + 2, 0, 4);
+  assert(telemetryChanged(c, value, sizeof(value)));
+}
+
 int main() {
   test_login();
   test_subscription();
+  test_steady_voltage();
+  test_telemetry_deltas();
   puts("ACL persistence, login and telemetry subscription tests passed");
 }

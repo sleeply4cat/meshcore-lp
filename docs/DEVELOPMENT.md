@@ -164,6 +164,13 @@ check and CAD.
 * `src/compat` provides just enough Arduino / Adafruit API for the unmodified MeshCore sources.
 * LP settings live in `/lp_prefs` (magic + `LoRaRadio::LpConfig`). Fields are only ever appended;
   shorter files from older builds load their prefix and keep defaults for the rest.
+* Manual blacklists use `/lp_blacklist` with a one-byte format version, two counts, 30 five-byte
+  path entries and 15 32-byte channel slots. No changes to `/prefs.json`, `/lp_prefs` or the
+  A/B bank format are needed. `replaceFile()` commits a whole edit and rolls back the in-memory
+  slot on failure. `removeAtomic()` does the same when deleting the last rule. A failed
+  load sets the diagnostic flag and disables edits. Channel keys and counters are never serialized.
+* `test_flood_routes.cpp` runs the receive hook with the real MeshCore packet queue and
+  duplicate table. A blocked copy must leave the next clean route available for forwarding.
 * Remote CLI replies must fit 160 characters (the reply buffer is 166 bytes with a 5-byte header);
   use `snprintf(reply, 160, ...)`.
 * Battery: SAADC, internal 0.6 V reference, gain 1/6, 12 bit, stock-compatible multiplier semantics;

@@ -45,6 +45,9 @@ public:
   bool begin();
   Adafruit_LittleFS_Namespace::File open(const char* path, uint8_t mode = Adafruit_LittleFS_Namespace::FILE_O_READ);
   bool exists(const char* path);
+  // Replace one file in a single bank commit. Restore its RAM copy on failure.
+  bool replaceFile(const char* path, const uint8_t* data, size_t len);
+  bool removeAtomic(const char* path);
   bool remove(const char* path);
   bool mkdir(const char* path) { return true; }
   bool format();
